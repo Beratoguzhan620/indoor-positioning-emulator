@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{BD6347A6-6CE2-4123-BABF-4D9599E02F91}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PositioningEmulator.Api", "src\PositioningEmulator.Api\PositioningEmulator.Api.csproj", "{8DD4AD43-4046-4225-83AA-1A6E821E4FFD}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{DDD156F2-501E-47EA-84E5-8A74F13CC905}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PositioningEmulator.Tests", "tests\PositioningEmulator.Tests\PositioningEmulator.Tests.csproj", "{6FB043CC-1811-4228-BBA3-3FE25A5EE092}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{8DD4AD43-4046-4225-83AA-1A6E821E4FFD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8DD4AD43-4046-4225-83AA-1A6E821E4FFD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8DD4AD43-4046-4225-83AA-1A6E821E4FFD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8DD4AD43-4046-4225-83AA-1A6E821E4FFD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6FB043CC-1811-4228-BBA3-3FE25A5EE092}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6FB043CC-1811-4228-BBA3-3FE25A5EE092}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6FB043CC-1811-4228-BBA3-3FE25A5EE092}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6FB043CC-1811-4228-BBA3-3FE25A5EE092}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{8DD4AD43-4046-4225-83AA-1A6E821E4FFD} = {BD6347A6-6CE2-4123-BABF-4D9599E02F91}
+		{6FB043CC-1811-4228-BBA3-3FE25A5EE092} = {DDD156F2-501E-47EA-84E5-8A74F13CC905}
+	EndGlobalSection
+EndGlobal
