@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Positioning Emulator Viewer</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #161c23; --line: #243040; --grid: #1c2530; --text: #e6edf3;
+    --muted: #8b98a5; --accent: #4cc2ff; --ok: #3fb950; --warn: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .badge { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  main { display: grid; grid-template-columns: 1fr 320px; gap: 16px; padding: 16px 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  #stage { position: relative; padding: 10px; }
+  canvas { width: 100%; height: auto; display: block; }
+  aside { display: flex; flex-direction: column; gap: 16px; }
+  aside .card { padding: 14px 16px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+  th, td { text-align: right; padding: 4px 0; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  pre { margin: 0; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #a5d6ff; white-space: pre-wrap; word-break: break-all; }
+  button { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: #1f2933; color: var(--text); font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Indoor Positioning Emulator</h1>
+  <span class="sub">ASP.NET Core · WebSocket stream · X / Y / Z in meters</span>
+  <span class="badge"><span id="connDot" class="dot"></span><span id="connText">connecting…</span></span>
+</header>
+<main>
+  <section class="card" id="stage"><canvas id="map" width="1000" height="620"></canvas></section>
+  <aside>
+    <div class="card">
+      <h2>Stream</h2>
+      <div class="stats">
+        <div class="stat"><b id="rate">0</b><span>messages / sec</span></div>
+        <div class="stat"><b id="total">0</b><span>messages total</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Tags</h2>
+      <table><thead><tr><th>Tag</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody id="tags"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Last packet</h2>
+      <pre id="raw">—</pre>
+    </div>
+    <div class="card"><button id="toggle">Pause emulator</button></div>
+  </aside>
+</main>
+<script>
+const COLORS = ["#4cc2ff", "#ff7b72", "#3fb950", "#d2a8ff", "#f0b72f"];
+const TRAIL = 40;
+const canvas = document.getElementById("map");
+const ctx = canvas.getContext("2d");
+const state = { scene: null, tags: new Map(), count: 0, windowCount: 0, paused: false };
+
+function colorFor(id) {
+  const ids = state.scene ? state.scene.tags.map(t => t.id) : [];
+  const i = ids.indexOf(id);
+  return COLORS[(i < 0 ? state.tags.size : i) % COLORS.length];
+}
+
+function transform() {
+  const pad = 44, { width, height } = state.scene.area;
+  const s = Math.min((canvas.width - pad * 2) / width, (canvas.height - pad * 2) / height);
+  const ox = (canvas.width - width * s) / 2, oy = (canvas.height - height * s) / 2;
+  return { s, toPx: (x, y) => [ox + x * s, oy + (height - y) * s] }; // y grows upward
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  if (!state.scene) return;
+  const { s, toPx } = transform();
+  const { width, height } = state.scene.area;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // grid
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= width; x++) {
+    ctx.strokeStyle = x % 5 === 0 ? "#2b3846" : "#1c2530";
+    const [a, b] = toPx(x, 0), [, d] = toPx(x, height);
+    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(a, d); ctx.stroke();
+  }
+  for (let y = 0; y <= height; y++) {
+    ctx.strokeStyle = y % 5 === 0 ? "#2b3846" : "#1c2530";
+    const [a, b] = toPx(0, y), [c] = toPx(width, y);
+    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke();
+  }
+  ctx.fillStyle = "#8b98a5"; ctx.font = "11px system-ui";
+  for (let x = 0; x <= width; x += 5) { const [px, py] = toPx(x, 0); ctx.fillText(x + " m", px - 8, py + 16); }
+  for (let y = 5; y <= height; y += 5) { const [px, py] = toPx(0, y); ctx.fillText(y + " m", px - 34, py + 4); }
+
+  // planned paths
+  ctx.setLineDash([4, 6]);
+  for (const t of state.scene.tags) {
+    ctx.strokeStyle = colorFor(t.id) + "55"; ctx.lineWidth = 1.5; ctx.beginPath();
+    t.waypoints.forEach((w, i) => { const [px, py] = toPx(w[0], w[1]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    if (t.mode === "Loop") ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // anchors
+  for (const a of state.scene.anchors) {
+    const [px, py] = toPx(a.x, a.y);
+    ctx.fillStyle = "#f0b72f"; ctx.beginPath();
+    ctx.moveTo(px, py - 8); ctx.lineTo(px + 7, py + 5); ctx.lineTo(px - 7, py + 5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#c9d1d9"; ctx.font = "11px system-ui";
+    ctx.fillText(a.id, px + (a.x > width / 2 ? -22 : 10), py + (a.y > height / 2 ? 16 : -8));
+  }
+
+  // tags with trails
+  for (const [id, tag] of state.tags) {
+    const c = colorFor(id);
+    tag.trail.forEach((p, i) => {
+      const [px, py] = toPx(p.x, p.y);
+      ctx.fillStyle = c; ctx.globalAlpha = (i / tag.trail.length) * 0.5;
+      ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    const [px, py] = toPx(tag.x, tag.y);
+    const r = 6 + tag.z * 2; // a little bigger when higher
+    ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#e6edf3"; ctx.font = "600 12px system-ui";
+    ctx.fillText(id, px + r + 5, py - 3);
+    ctx.fillStyle = "#8b98a5"; ctx.font = "11px system-ui";
+    ctx.fillText("z " + tag.z.toFixed(2) + " m", px + r + 5, py + 11);
+  }
+}
+
+function renderTable() {
+  const rows = [...state.tags.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, t]) =>
+    `<tr><td><span class="swatch" style="background:${colorFor(id)}"></span>${id}</td>` +
+    `<td>${t.x.toFixed(2)}</td><td>${t.y.toFixed(2)}</td><td>${t.z.toFixed(2)}</td></tr>`);
+  document.getElementById("tags").innerHTML = rows.join("");
+}
+
+function setConn(on, text) {
+  document.getElementById("connDot").classList.toggle("on", on);
+  document.getElementById("connText").textContent = text;
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws/positions`);
+  ws.onopen = () => setConn(true, "live · ws/positions");
+  ws.onclose = () => { setConn(false, "reconnecting…"); setTimeout(connect, 1500); };
+  ws.onmessage = e => {
+    const p = JSON.parse(e.data);
+    state.count++; state.windowCount++;
+    let tag = state.tags.get(p.tagId);
+    if (!tag) { tag = { trail: [] }; state.tags.set(p.tagId, tag); }
+    Object.assign(tag, { x: p.x, y: p.y, z: p.z });
+    tag.trail.push({ x: p.x, y: p.y }); if (tag.trail.length > TRAIL) tag.trail.shift();
+    document.getElementById("raw").textContent = JSON.stringify(p, null, 1);
+  };
+}
+
+setInterval(() => {
+  document.getElementById("rate").textContent = state.windowCount;
+  document.getElementById("total").textContent = state.count.toLocaleString("en-US");
+  state.windowCount = 0;
+  renderTable();
+}, 1000);
+
+document.getElementById("toggle").onclick = async () => {
+  state.paused = !state.paused;
+  await fetch(`/api/emulator/${state.paused ? "pause" : "resume"}`, { method: "POST" });
+  document.getElementById("toggle").textContent = state.paused ? "Resume emulator" : "Pause emulator";
+};
+
+fetch("/api/scene").then(r => r.json()).then(scene => { state.scene = scene; connect(); draw(); });
+</script>
+</body>
+</html>
